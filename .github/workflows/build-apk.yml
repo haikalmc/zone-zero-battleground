@@ -68,6 +68,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Zone-Zero-Battleground-v0.1.2
+          name: Zone-Zero-Battleground-v0.1.0
           path: project/android/app/build/outputs/apk/debug/app-debug.apk
           
