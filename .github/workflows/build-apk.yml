@@ -39,12 +39,15 @@ jobs:
           unzip "$ZIP_FILE" -d project
 
 
+      
       - name: Install dependencies
         working-directory: project
         run: |
+          npm pkg set 'devDependencies.esbuild=^0.28.2'
           npm install
           npm install @capacitor/core @capacitor/android
           npm install -D @capacitor/cli
+
 
       - name: Build web
         working-directory: project
