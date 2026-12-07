@@ -59,6 +59,42 @@ jobs:
         with:
           packages: platform-tools
 
+      - name: Prepare debug keystore directory
+        run: mkdir -p "$HOME/.android"
+
+      # Cache membuat debug signing key tetap sama antar-build.
+      - name: Restore persistent Android debug keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: zone-zero-debug-keystore-v1-${{ runner.os }}
+
+      - name: Create debug keystore if missing
+        run: |
+          KEYSTORE="$HOME/.android/debug.keystore"
+
+          if [ ! -f "$KEYSTORE" ]; then
+            echo "Debug keystore belum ada. Membuat keystore baru..."
+
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000
+
+          else
+            echo "Persistent debug keystore berhasil dipulihkan."
+          fi
+
+          keytool -list -v \
+            -keystore "$KEYSTORE" \
+            -storepass android \
+            -alias androiddebugkey
+
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
@@ -77,6 +113,7 @@ jobs:
             echo "ERROR: capacitor.config.ts must specify appId 'com.zonezero.battleground'"
             exit 1
           fi
+
           echo "Verified Capacitor appId: com.zonezero.battleground"
 
       - name: Build web bundle (v0.1.1 Beta)
@@ -87,17 +124,22 @@ jobs:
           if [ ! -d android ]; then
             npx cap add android
           fi
+
           npx cap sync android
+
           APP_GRADLE=""
+
           if [ -f android/app/build.gradle ]; then
             APP_GRADLE="android/app/build.gradle"
           elif [ -f android/app/build.gradle.kts ]; then
             APP_GRADLE="android/app/build.gradle.kts"
           fi
+
           if [ -z "$APP_GRADLE" ] || ! grep -q "com.zonezero.battleground" "$APP_GRADLE"; then
             echo "ERROR: Android Gradle configuration does not match applicationId com.zonezero.battleground"
             exit 1
           fi
+
           echo "Verified Gradle applicationId in $APP_GRADLE"
 
       - name: Build Android Debug APK
@@ -109,15 +151,19 @@ jobs:
       - name: Locate built APK artifact
         run: |
           APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+
           if [ ! -f "$APK_PATH" ]; then
             APK_PATH="$(find android/app/build/outputs/apk -type f -name '*.apk' | sort | head -n 1)"
           fi
+
           if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
             echo "ERROR: Built APK file could not be found."
             exit 1
           fi
+
           echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
           echo "APK_FILENAME=$(basename "$APK_PATH")" >> "$GITHUB_ENV"
+
           echo "Resolved exact APK artifact: $APK_PATH"
 
       - name: Print exact APK signing certificate fingerprints (SHA-1 & SHA-256)
@@ -127,6 +173,7 @@ jobs:
           }
 
           APKSIGNER_BIN=""
+
           if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/build-tools" ]; then
             APKSIGNER_BIN="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name 'apksigner' | sort -V | tail -n 1)"
           elif command -v apksigner >/dev/null 2>&1; then
@@ -143,53 +190,55 @@ jobs:
           SHA256_COLON=""
 
           if [ -n "$APKSIGNER_BIN" ] && [ -x "$APKSIGNER_BIN" ]; then
-            echo "--- apksigner verify --print-certs ---"
             APKSIGNER_OUT="$("$APKSIGNER_BIN" verify --print-certs "$APK_PATH")"
             echo "$APKSIGNER_OUT"
 
             RAW_SHA1="$(echo "$APKSIGNER_OUT" | sed -n 's/.*certificate SHA-1 digest: \([0-9a-fA-F]\{40\}\).*/\1/p' | head -n 1)"
+
             RAW_SHA256="$(echo "$APKSIGNER_OUT" | sed -n 's/.*certificate SHA-256 digest: \([0-9a-fA-F]\{64\}\).*/\1/p' | head -n 1)"
 
             if [ -n "$RAW_SHA1" ]; then
               SHA1_COLON="$(format_colon_hex "$RAW_SHA1")"
             fi
+
             if [ -n "$RAW_SHA256" ]; then
               SHA256_COLON="$(format_colon_hex "$RAW_SHA256")"
             fi
           fi
 
           echo "--- keytool -printcert -jarfile ---"
+
           KEYTOOL_OUT="$(keytool -printcert -jarfile "$APK_PATH" 2>&1 || true)"
           echo "$KEYTOOL_OUT"
 
           if [ -z "$SHA1_COLON" ]; then
             SHA1_COLON="$(echo "$KEYTOOL_OUT" | sed -n 's/^[[:space:]]*SHA1:[[:space:]]*\([0-9A-Fa-f:]\+\).*/\1/p' | head -n 1)"
           fi
+
           if [ -z "$SHA256_COLON" ]; then
             SHA256_COLON="$(echo "$KEYTOOL_OUT" | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*\([0-9A-Fa-f:]\+\).*/\1/p' | head -n 1)"
           fi
 
           if [ -z "$SHA1_COLON" ] || [ -z "$SHA256_COLON" ]; then
-            echo "ERROR: Could not extract both SHA-1 and SHA-256 fingerprints from $APK_PATH"
+            echo "ERROR: Could not extract both SHA-1 and SHA-256 fingerprints."
             exit 1
           fi
 
           echo ""
-          echo "Firebase Console Format (Exact Uploaded APK):"
-          echo "  Package Name : com.zonezero.battleground"
-          echo "  SHA-1        : $SHA1_COLON"
-          echo "  SHA-256      : $SHA256_COLON"
-          echo "NOTE: If no persistent keystore is supplied, fingerprints may change across builds."
+          echo "Firebase Console Format:"
+          echo "Package Name : com.zonezero.battleground"
+          echo "SHA-1        : $SHA1_COLON"
+          echo "SHA-256      : $SHA256_COLON"
 
           {
             echo "## Android APK Signing Fingerprints"
             echo ""
             echo "- **Application ID:** \`com.zonezero.battleground\`"
-            echo "- **Uploaded Artifact:** \`${APK_PATH}\`"
+            echo "- **APK:** \`${APK_PATH}\`"
             echo "- **SHA-1:** \`${SHA1_COLON}\`"
             echo "- **SHA-256:** \`${SHA256_COLON}\`"
             echo ""
-            echo "> **Note:** Debug keystore fingerprints may change on subsequent builds if a persistent keystore is not configured."
+            echo "> Debug keystore is restored through GitHub Actions Cache."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload exact APK artifact
