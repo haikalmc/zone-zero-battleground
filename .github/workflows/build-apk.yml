@@ -29,7 +29,7 @@ jobs:
       # ==========================================
       - name: Extract project ZIP
         run: |
-          ZIP_FILE="zone-zero_-battleground (2).zip"
+          ZIP_FILE="zone-zero_-battleground (2) .zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
             echo "ERROR: Project ZIP tidak ditemukan!"
@@ -282,9 +282,9 @@ jobs:
           {
             echo "## Zone Zero: Battleground"
             echo ""
-            echo "**Version:** v0.1.1 Beta"
+            echo "**Version:** v0.1.2 Beta"
             echo ""
-            echo "**APK:** Zone-Zero-Battleground-v0.1.1-Beta.apk"
+            echo "**APK:** Zone-Zero-Battleground-v0.1.2-Beta.apk"
             echo ""
             echo "**Package:** com.zonezero.battleground"
             echo ""
@@ -299,7 +299,7 @@ jobs:
       - name: Upload Zone Zero APK
         uses: actions/upload-artifact@v4
         with:
-          name: Zone-Zero-Battleground-v0.1.1-Beta
+          name: Zone-Zero-Battleground-v0.1.2-Beta
           path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 30
